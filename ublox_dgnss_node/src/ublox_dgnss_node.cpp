@@ -123,9 +123,6 @@ public:
       [this]() {
         RCLCPP_INFO(this->get_logger(), "Initiating shutdown ...");
         this->keep_running_ = false;
-        if (usbc_ != nullptr) {
-          usbc_->shutdown();
-        }
       });
 
     callback_group_rtcm_timer_ =
@@ -329,13 +326,20 @@ public:
 
     // Device family-aware USB connection creation
     auto device_info = ublox_dgnss::get_device_family_info(device_family_);
+    const std::string usb_port_path_param = "DEVICE_USB_PORT_PATH";
+    const auto usb_port_path = has_parameter(usb_port_path_param) ?
+      get_parameter(usb_port_path_param).as_string() :
+      declare_parameter<std::string>(usb_port_path_param, "");
+    if (!usb_port_path.empty()) {
+      RCLCPP_INFO(get_logger(), "Selecting USB port path %s", usb_port_path.c_str());
+    }
     RCLCPP_DEBUG(
       get_logger(), "Make USB Connection - Device: %s, Product IDs: %zu, Serial: '%s'",
       device_info.description.c_str(), device_info.product_ids.size(),
       serial_str_.c_str());
     usbc_ = std::make_shared<usb::Connection>(
       U_BLOX_AG_VENDOR_ID, device_info.product_ids,
-      serial_str_, device_family_);
+      serial_str_, device_family_, LIBUSB_OPTION_LOG_LEVEL, usb_port_path);
 
     RCLCPP_DEBUG(get_logger(), "setting up usb callbacks ...");
     usbc_->set_in_callback(connection_in_callback);

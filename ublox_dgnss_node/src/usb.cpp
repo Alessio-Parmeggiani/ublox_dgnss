@@ -27,14 +27,34 @@ using namespace std::placeholders;
 
 namespace usb
 {
+namespace
+{
+std::string usb_port_path(libusb_device * device)
+{
+  uint8_t ports[7];
+  const int count = libusb_get_port_numbers(device, ports, sizeof(ports));
+  if (count <= 0) {
+    return {};
+  }
+
+  std::string path = std::to_string(libusb_get_bus_number(device)) + "-" +
+    std::to_string(ports[0]);
+  for (int index = 1; index < count; ++index) {
+    path += "." + std::to_string(ports[index]);
+  }
+  return path;
+}
+}  // namespace
+
 Connection::Connection(
   int vendor_id, const std::vector<uint16_t> & product_ids, std::string serial_str,
-  ublox_dgnss::DeviceFamily device_family, int log_level)
+  ublox_dgnss::DeviceFamily device_family, int log_level, const std::string & usb_port_path)
 {
   vendor_id_ = vendor_id;
   product_ids_ = product_ids;
   connected_product_id_ = 0;  // Initialize to 0, will be set when device connects
   serial_str_ = serial_str;
+  usb_port_path_ = usb_port_path;
   device_family_ = device_family;
   class_id_ = LIBUSB_HOTPLUG_MATCH_ANY;
 
@@ -172,7 +192,7 @@ libusb_device_handle * Connection::open_device_with_serial_string(
       }
     }
 
-    if (!product_id_match) {
+    if (!product_id_match || (!usb_port_path_.empty() && usb_port_path(device) != usb_port_path_)) {
       continue;
     }
 
@@ -218,16 +238,8 @@ libusb_device_handle * Connection::open_device_with_serial_string(
       }
     }
 
-    // if specified serial string is empty, we can just return now but assign
-    if (serial_str.empty()) {
+    if (serial_str.empty() || (rc >= 0 && serial_str == serial_num_string)) {
       break;
-    }
-
-    if (sizeof(serial_num_string) >= 0) {
-      if (serial_str == serial_num_string) {
-        // Device found and matched
-        break;
-      }
     }
     // Close the device if it didn't match
     libusb_close(devHandle);
@@ -243,11 +255,14 @@ bool Connection::open_device()
 {
   driver_state_ = USBDriverState::CONNECTING;
 
-  char serial_num_string[SERIAL_STRING_BUFFER_SIZE];
+  char serial_num_string[SERIAL_STRING_BUFFER_SIZE] = {};
   devh_ = open_device_with_serial_string(
     ctx_, vendor_id_, product_ids_, serial_str_,
     serial_num_string);
   if (!devh_) {
+    if (!usb_port_path_.empty()) {
+      throw std::string("Error finding USB device at port path ") + usb_port_path_;
+    }
     if (serial_str_.empty()) {
       throw std::string("Error finding USB device");
       // std::cerr << "Error finding ublox USB device (no serial string supplied)";
@@ -470,11 +485,10 @@ int Connection::hotplug_attach_callback(
   libusb_hotplug_event event, void * user_data)
 {
   (void)ctx;
-  (void)dev;
   (void)event;
   (void)user_data;
   // if device already attached, don't attempt to open further devices
-  if (!attached_) {
+  if (!attached_ && (usb_port_path_.empty() || usb_port_path(dev) == usb_port_path_)) {
     if (open_device()) {
       driver_state_ = USBDriverState::CONNECTED;
       (debug_cb_fn_)("device opened");
@@ -491,10 +505,9 @@ int Connection::hotplug_detach_callback(
   libusb_hotplug_event event, void * user_data)
 {
   (void)ctx;
-  (void)dev;
   (void)event;
   (void)user_data;
-  if (attached_) {
+  if (attached_ && dev == dev_) {
     close_devh();
     driver_state_ = USBDriverState::DISCONNECTED;
     (debug_cb_fn_)("device closed");
@@ -974,7 +987,7 @@ void Connection::close_devh()
   cleanup_transfer_queue();  // completed
   cleanup_all_transfers();  // any remaining
   if (devh_) {
-    for (int if_num = 0; if_num < 2; if_num++) {
+    for (int if_num = num_interfaces_ - 1; if_num >= 0; --if_num) {
       int rc = libusb_release_interface(devh_, if_num);
       if (rc >= 0) {
         libusb_attach_kernel_driver(devh_, if_num);

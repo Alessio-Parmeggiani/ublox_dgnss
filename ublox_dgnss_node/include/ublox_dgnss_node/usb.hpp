@@ -126,6 +126,7 @@ private:
   std::vector<uint16_t> product_ids_;
   uint16_t connected_product_id_;  // Actual connected device product ID
   std::string serial_str_;
+  std::string usb_port_path_;
   ublox_dgnss::DeviceFamily device_family_;
   int class_id_;
   int ep_data_out_addr_ = 0;
@@ -189,7 +190,7 @@ public:
   Connection(
     int vendor_id, const std::vector<uint16_t> & product_ids, std::string serial_str,
     ublox_dgnss::DeviceFamily device_family = ublox_dgnss::DeviceFamily::F9P,
-    int log_level = LIBUSB_OPTION_LOG_LEVEL);
+    int log_level = LIBUSB_OPTION_LOG_LEVEL, const std::string & usb_port_path = "");
   ~Connection();
   void set_in_callback(connection_in_cb_fn in_cb_fn)
   {

@@ -242,6 +242,12 @@ The frame ID used in ROS2 messages for that device can also be specified using t
 
 Note: these parameters are not written to the device. They only instruct the node on how to behave.
 
+On Linux, set the node parameter `DEVICE_USB_PORT_PATH` at startup to select a
+physical port without programming a serial string. Use the USB device name
+under `/sys/bus/usb/devices`, for example `1-2.4.1`. Do not use a `ttyACM` name,
+udev alias, or USB device address. If both selectors are set, the device must
+match both. The path follows the port, so update it if you move the receiver.
+
 # ROS2 UBX NAV Messages
 
 The following messages may be outputted. They included a `std_msgs/Header header` with the remainder of the fields matching the UBX output. Note that field names use different notation as the UBX field name notation is not compliant with the ROS IDL field names.
